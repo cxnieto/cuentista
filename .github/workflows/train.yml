@@ -1,0 +1,57 @@
+name: train
+
+# Trains the model from scratch on a 4-core runner and publishes it as a release. Starts by hand.
+on:
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: training time in minutes
+        default: "150"
+
+permissions:
+  contents: write
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install -e .
+      - run: python -m cuentista.fetch --out data
+      - run: |
+          set -o pipefail
+          python -m cuentista.train --data data --out out --minutes "${{ inputs.minutes }}" 2>&1 | tee train.log
+      - run: git clone -q https://github.com/cxnieto/bare-llm ../bare-llm
+      - run: cmake -S ../bare-llm -B ../bare-llm/build -DCMAKE_BUILD_TYPE=Release && cmake --build ../bare-llm/build -j 4
+      - run: python -m cuentista.check_bare ../bare-llm/build/bare-llm --model out | tee out/bare-llm.json
+      - run: ../bare-llm/build/bare-llm out/cuentista.gguf "Había una vez" --raw -n 80 --temp 0.8 --seed 3 | tee out/bare-llm-sample.txt
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp data/books.json out/
+          {
+            echo "Trained for ${{ inputs.minutes }} minutes on a GitHub Actions runner (4 CPU cores)."
+            echo
+            echo '```json'
+            python -c "import json; m=json.load(open('out/metrics.json')); m.pop('log'); print(json.dumps(m, indent=1, ensure_ascii=False))"
+            echo '```'
+            echo
+            echo "bare-llm vs PyTorch: \`$(cat out/bare-llm.json)\`"
+            echo
+            echo "### Samples (PyTorch, temperature 0.8)"
+            echo
+            cat out/samples.txt
+            echo
+            echo "### Sample from bare-llm"
+            echo
+            cat out/bare-llm-sample.txt
+          } > notes.md
+          cat notes.md >> "$GITHUB_STEP_SUMMARY"
+          gh release create "model-$(date +%Y%m%d-%H%M)" out/cuentista.gguf out/cuentista.pt out/tokenizer.json \
+            out/metrics.json out/samples.txt out/books.json --title "cuentista $(date +%Y-%m-%d)" --notes-file notes.md
