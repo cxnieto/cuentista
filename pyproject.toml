@@ -9,7 +9,7 @@ description = "A small language model that writes stories in Spanish, trained fr
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
-dependencies = ["torch>=2.3", "numpy>=1.26", "tokenizers>=0.19", "gguf>=0.10"]
+dependencies = ["torch>=2.3", "numpy>=1.26", "tokenizers>=0.20,<0.24", "gguf>=0.10"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
